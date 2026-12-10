@@ -26,6 +26,41 @@
   body {
     @apply min-h-screen bg-background text-gray-900 antialiased transition-colors dark:bg-gray-950 dark:text-gray-100;
   }
+
+  /* Thin, rounded, theme-tinted scrollbars everywhere (page, cards, tables, modals) --
+     the browser/OS default is a chunky, square, un-themed bar that clashes with this
+     app's own rounded, soft-shadowed surfaces. Firefox reads the first pair below;
+     everything else (Chrome, Edge, Safari) reads the ::-webkit- rules underneath. */
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #d1d5db transparent;
+  }
+  :root.dark * {
+    scrollbar-color: #3f3f46 transparent;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background-color: #d1d5db;
+    border: 2px solid transparent;
+    border-radius: 9999px;
+    background-clip: content-box;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: #9ca3af;
+  }
+  :root.dark ::-webkit-scrollbar-thumb {
+    background-color: #3f3f46;
+  }
+  :root.dark ::-webkit-scrollbar-thumb:hover {
+    background-color: #52525b;
+  }
 }
 
 @layer components {
