@@ -241,6 +241,30 @@ describe("LoanSalesPage", () => {
       expect(details.getByText("TZS 150,000")).toBeInTheDocument();
     });
 
+    it("shows when the loan was registered", async () => {
+      const user = userEvent.setup();
+      render(<LoanSalesPage />);
+
+      await user.click(await screen.findByRole("button", { name: /details/i }));
+
+      expect(detailsWindow().getByText(/registered/i)).toHaveTextContent("01 Jan 2026");
+    });
+
+    it("shows realized profit, not expected, once the loan is fully paid off", async () => {
+      vi.mocked(loansService.listLoanSales).mockResolvedValue([
+        makeLoan({ loanStatus: "paid", totalPaid: 650000, balance: 0, realizedProfit: 150000 }),
+      ]);
+      const user = userEvent.setup();
+      render(<LoanSalesPage />);
+
+      await user.click(await screen.findByRole("button", { name: /details/i }));
+
+      const details = detailsWindow();
+      expect(details.queryByText("Expected profit")).not.toBeInTheDocument();
+      expect(details.getByText("Profit")).toBeInTheDocument();
+      expect(details.getByText("TZS 150,000")).toBeInTheDocument();
+    });
+
     it("shows revenue but no cost or profit when the server withholds them (no view_profit)", async () => {
       vi.mocked(loansService.listLoanSales).mockResolvedValue([
         makeLoan({ cost: undefined, expectedProfit: undefined }),

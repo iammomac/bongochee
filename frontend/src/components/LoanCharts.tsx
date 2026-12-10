@@ -122,7 +122,7 @@ function LoansPerDayChart({ trend }: { trend: LoanTrendPoint[] }) {
 }
 
 function PaidVsOwed({ receivables }: { receivables: LoanSummary["receivables"] }) {
-  const { total, paid, owed, loansOpen, loansPartial, loansPaid } = receivables;
+  const { total, paid, owed, loansOpen, loansPartial, loansPaid, realizedProfit } = receivables;
   const paidPct = total > 0 ? Math.min(100, Math.round((paid / total) * 100)) : 0;
   const owedPct = total > 0 ? 100 - paidPct : 0;
 
@@ -165,6 +165,16 @@ function PaidVsOwed({ receivables }: { receivables: LoanSummary["receivables"] }
               </dt>
               <dd className="font-semibold">TZS {currency(owed)}</dd>
             </div>
+            {/* Real money actually collected from loans that have finished paying --
+                unlike the chart above, which forecasts across open/partial loans too. */}
+            {realizedProfit !== undefined ? (
+              <div className="flex items-center justify-between gap-3 border-t border-gray-100 pt-2 dark:border-gray-800">
+                <dt className="text-gray-500">Profit generated</dt>
+                <dd className={`font-semibold ${realizedProfit >= 0 ? "text-success" : "text-danger"}`}>
+                  TZS {currency(realizedProfit)}
+                </dd>
+              </div>
+            ) : null}
           </dl>
 
           <p className="text-xs text-gray-400">

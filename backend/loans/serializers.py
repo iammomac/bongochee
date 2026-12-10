@@ -58,11 +58,12 @@ class LoanSaleSerializer(serializers.ModelSerializer):
     revenue = serializers.SerializerMethodField()
     cost = serializers.SerializerMethodField()
     expected_profit = serializers.SerializerMethodField()
+    realized_profit = serializers.SerializerMethodField()
 
     # Cost and profit are business-sensitive; hidden unless the viewer has view_profit,
     # the same rule the reports use. No request in the context (e.g. a bare
     # serializer built by other code) fails closed.
-    PROFIT_FIELDS = ("cost", "expected_profit")
+    PROFIT_FIELDS = ("cost", "expected_profit", "realized_profit")
 
     class Meta:
         model = LoanSale
@@ -84,6 +85,7 @@ class LoanSaleSerializer(serializers.ModelSerializer):
             "revenue",
             "cost",
             "expected_profit",
+            "realized_profit",
             "created_at",
         )
         read_only_fields = ("id", "sold_by", "sold_by_name", "created_at")
@@ -128,6 +130,15 @@ class LoanSaleSerializer(serializers.ModelSerializer):
 
     def get_expected_profit(self, obj):
         return self.get_revenue(obj) - self.get_cost(obj)
+
+    # Same figure as expected_profit -- at the single-loan level there's nothing left
+    # to "expect" once the balance is actually cleared -- but only present once the
+    # loan has finished paying, so the frontend can tell a forecast from real money
+    # without re-deriving it from loan_status itself.
+    def get_realized_profit(self, obj):
+        if self.get_loan_status(obj) != "paid":
+            return None
+        return self.get_expected_profit(obj)
 
     def get_loan_status(self, obj):
         owed, paid = self._totals(obj)

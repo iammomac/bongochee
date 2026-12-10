@@ -356,10 +356,24 @@ class LoanChartTests(APITestCase):
         self.assertEqual(row["revenue"], 650000)
         self.assertNotIn("cost", row)
         self.assertNotIn("expectedProfit", row)
+        self.assertNotIn("realizedProfit", row)
         # ...including in the response to recording a payment.
         paid = self._pay(loan_id, "1000")
         self.assertNotIn("expected_profit", paid.data)
+        self.assertNotIn("realized_profit", paid.data)
         self.assertIn("revenue", paid.data)
+
+    def test_realized_profit_is_null_until_the_loan_is_fully_paid(self):
+        loan_id = self._loan("L-1", "650000").data["id"]  # expected profit: 650000 - 500000 = 150000
+        self.assertIsNone(self.client.get(f"/api/v1/loans/loan-sales/{loan_id}/").data["realized_profit"])
+
+        partial = self._pay(loan_id, "300000")
+        self.assertIsNone(partial.data["realized_profit"])
+        self.assertEqual(partial.data["expected_profit"], Decimal("150000"))  # unchanged -- still a forecast
+
+        cleared = self._pay(loan_id, "350000")
+        self.assertEqual(cleared.data["realized_profit"], Decimal("150000"))
+        self.assertEqual(cleared.data["realized_profit"], cleared.data["expected_profit"])
 
     def test_summary_requires_a_loan_permission(self):
         self.client.force_authenticate(self.outsider)
@@ -385,8 +399,19 @@ class LoanChartTests(APITestCase):
         self.client.force_authenticate(self.dealer)
         body = self.client.get("/api/v1/loans/loan-sales/summary/").json()
         self.assertNotIn("expectedProfit", body["totals"])
+        self.assertNotIn("realizedProfit", body["receivables"])
         self.assertTrue(all("expectedProfit" not in point for point in body["trend"]))
         self.assertIn("revenue", body["totals"])
+
+    def test_receivables_realized_profit_counts_only_fully_paid_loans(self):
+        cleared = self._loan("L-1", "650000").data["id"]  # profit 150000 once paid off
+        partial = self._loan("L-2", "600000").data["id"]  # profit 100000, never realized here
+        self._loan("L-3", "300000")  # untouched -- open, no profit realized
+        self._pay(cleared, "650000")
+        self._pay(partial, "200000")
+
+        rec = self.client.get("/api/v1/loans/loan-sales/summary/").json()["receivables"]
+        self.assertEqual(float(rec["realizedProfit"]), 150000.0)
 
     def test_receivables_split_paid_from_owed_across_the_whole_book(self):
         partial = self._loan("L-1", "600000").data["id"]

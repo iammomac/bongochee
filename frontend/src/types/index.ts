@@ -179,6 +179,10 @@ export interface LoanSale {
   // Cost and expected profit are only sent to users with view_profit.
   cost?: number;
   expectedProfit?: number;
+  // Same number as expectedProfit, but only non-null once the loan has actually
+  // finished paying -- real money collected, not a forecast. Still only sent to
+  // users with view_profit (present as null, not omitted, until then).
+  realizedProfit?: number | null;
   createdAt: string;
 }
 
@@ -202,6 +206,9 @@ export interface LoanSummary {
     loansOpen: number;
     loansPartial: number;
     loansPaid: number;
+    // Profit actually collected -- only loans that have finished paying -- as opposed
+    // to totals.expectedProfit, which forecasts across open/partial loans too.
+    realizedProfit?: number;
   };
 }
 

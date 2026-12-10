@@ -16,7 +16,7 @@ import {
   removeLoanPayment,
   updateLoanSale,
 } from "../../services/loans";
-import { todayIso } from "../../lib/dates";
+import { formatDateTime, todayIso } from "../../lib/dates";
 import { extractErrorMessage } from "../../lib/errors";
 import { currency } from "../../lib/money";
 import { usePermissions } from "../../hooks/usePermissions";
@@ -174,6 +174,7 @@ function LoanDetailModal({
         <div className="mb-4 flex items-center justify-between">
           <div>
             <h2 className="text-lg font-semibold">Loan sale — {loan.invoiceNumber}</h2>
+            <p className="mt-0.5 text-xs text-gray-400">Registered {formatDateTime(loan.createdAt)}</p>
             <span className={`mt-1 inline-block rounded-full px-2.5 py-1 text-xs font-medium ${status.className}`}>
               {status.label}
             </span>
@@ -230,9 +231,12 @@ function LoanDetailModal({
           ) : null}
           {loan.expectedProfit !== undefined ? (
             <div className="flex-1">
-              <p className="text-xs text-gray-400">Expected profit</p>
+              {/* Same figure either way -- once the loan is fully paid off there's nothing
+                  left to forecast, so the label (and the number it's attached to) switches
+                  from a forecast to money actually collected. */}
+              <p className="text-xs text-gray-400">{loan.realizedProfit != null ? "Profit" : "Expected profit"}</p>
               <p className={`font-semibold ${loan.expectedProfit >= 0 ? "text-success" : "text-danger"}`}>
-                TZS {currency(loan.expectedProfit)}
+                TZS {currency(loan.realizedProfit ?? loan.expectedProfit)}
               </p>
             </div>
           ) : null}

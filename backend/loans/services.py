@@ -57,10 +57,19 @@ def loan_receivables():
     """The whole loan book, not just the chart window -- what's been collected versus
     what's still owed is a live position, so it doesn't depend on when each loan was
     made. Balances are floored at zero per loan so one overpaid loan can't cancel out
-    another's debt."""
+    another's debt.
+
+    realized_profit is deliberately not part of the day-windowed trend's expected_profit:
+    it only counts loans that have actually finished paying -- real money collected, not
+    a forecast -- so like the rest of this function it's a lifetime position, not a
+    per-day one."""
     totals = {
         row["loan_sale_id"]: row["total"] or Decimal("0")
         for row in LoanSaleItem.objects.values("loan_sale_id").annotate(total=Sum(NET_PRICE))
+    }
+    costs = {
+        row["loan_sale_id"]: row["cost"] or Decimal("0")
+        for row in LoanSaleItem.objects.values("loan_sale_id").annotate(cost=Sum("stock_item__buying_price"))
     }
     paid = {
         row["loan_sale_id"]: row["paid"] or Decimal("0")
@@ -74,6 +83,7 @@ def loan_receivables():
         "loans_open": 0,
         "loans_partial": 0,
         "loans_paid": 0,
+        "realized_profit": Decimal("0"),
     }
     for loan_id in LoanSale.objects.values_list("id", flat=True):
         total = totals.get(loan_id, Decimal("0"))
@@ -83,6 +93,7 @@ def loan_receivables():
         result["owed"] += max(total - loan_paid, Decimal("0"))
         if total > 0 and loan_paid >= total:
             result["loans_paid"] += 1
+            result["realized_profit"] += total - costs.get(loan_id, Decimal("0"))
         elif loan_paid > 0:
             result["loans_partial"] += 1
         else:
