@@ -620,6 +620,29 @@ class LoanSalesReportTests(APITestCase):
         self.assertEqual(len(today["details"]), 2)
         self.assertEqual(self._get(self._wide())["totals"]["loans"], 3)
 
+    def test_generated_profit_is_scoped_by_when_a_loan_finished_paying_not_when_it_was_made(self):
+        # Loan C was made 10 days ago -- excluded from today's "loans made" count above --
+        # but its one payment (which happened to clear it in full) is dated today, so its
+        # profit still counts toward today's *generated* profit. A and B aren't paid off
+        # at all, so neither contributes here even though both were made today.
+        today = self._get(self._today())
+        self.assertEqual(today["totals"]["loans"], 2)
+        self.assertEqual(float(today["totals"]["generatedProfit"]), 100000.0)
+        self.assertEqual(float(self._get(self._wide())["totals"]["generatedProfit"]), 100000.0)
+
+    def test_accumulated_profit_is_the_whole_books_lifetime_total_regardless_of_date_range(self):
+        # Unlike every other figure on this report, this one doesn't move with the date
+        # range at all -- it's the whole loan book's running total of profit from loans
+        # that have ever finished paying (just C, so far).
+        self.assertEqual(float(self._get(self._today())["totals"]["accumulatedProfit"]), 100000.0)
+        self.assertEqual(float(self._get(self._wide())["totals"]["accumulatedProfit"]), 100000.0)
+
+    def test_generated_and_accumulated_profit_are_hidden_without_view_profit(self):
+        self.client.force_authenticate(self.salesman)
+        totals = self._get(self._wide())["totals"]
+        self.assertNotIn("generatedProfit", totals)
+        self.assertNotIn("accumulatedProfit", totals)
+
     def test_groupings(self):
         by_day = self._get(self._wide(group_by="day"))["rows"]
         self.assertEqual(len(by_day), 2)

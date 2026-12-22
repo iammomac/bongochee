@@ -423,6 +423,13 @@ export interface LoanReportTotals {
   units: number;
   revenue: number;
   expectedProfit?: number;
+  // Profit from loans that finished paying within this date range (by their last
+  // payment's date, not when they were made) -- as opposed to expectedProfit, which
+  // forecasts across every loan regardless of payment status.
+  generatedProfit?: number;
+  // The whole loan book's lifetime running total of profit from fully-paid-off loans --
+  // not scoped to this report's date range at all, so it reads the same across filters.
+  accumulatedProfit?: number;
   paid?: number;
   outstanding?: number;
 }

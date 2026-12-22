@@ -185,6 +185,36 @@ describe("Reports > Loan sales tab", () => {
     expect(screen.getByRole("columnheader", { name: "Balance" })).toBeInTheDocument();
   });
 
+  it("shows generated and accumulated profit, each with its own scope note", async () => {
+    vi.mocked(reportsService.getLoanSalesReport).mockResolvedValue(
+      report({ totals: { ...report().totals, generatedProfit: 100000, accumulatedProfit: 250000 } }),
+    );
+    await openLoanTab();
+
+    expect(await screen.findByText("Generated profit")).toBeInTheDocument();
+    expect(screen.getByText("TZS 100,000")).toBeInTheDocument();
+    expect(screen.getByText(/finished paying in this range/i)).toBeInTheDocument();
+
+    expect(screen.getByText("Accumulated profit")).toBeInTheDocument();
+    expect(screen.getByText("TZS 250,000")).toBeInTheDocument();
+    expect(screen.getByText(/whole book, all time/i)).toBeInTheDocument();
+  });
+
+  it("hides generated and accumulated profit without view_profit", async () => {
+    vi.mocked(usePermissions).mockReturnValue({
+      has: (code) => (Array.isArray(code) ? true : code !== "view_profit"),
+      isAdminOrSuper: false,
+    });
+    vi.mocked(reportsService.getLoanSalesReport).mockResolvedValue(
+      report({ totals: { loans: 3, units: 4, revenue: 2280000, paid: 1100000, outstanding: 1180000 } }),
+    );
+    await openLoanTab();
+    await screen.findByText("Loans made");
+
+    expect(screen.queryByText("Generated profit")).not.toBeInTheDocument();
+    expect(screen.queryByText("Accumulated profit")).not.toBeInTheDocument();
+  });
+
   it("exports the loan report with the loan report's own filters", async () => {
     vi.mocked(reportsService.downloadReportExport).mockResolvedValue(undefined);
     const user = await openLoanTab();

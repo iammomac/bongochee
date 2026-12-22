@@ -74,7 +74,10 @@ function LoanDetailModal({
   const [contactPerson, setContactPerson] = useState(loan.contactPerson);
   const [contactPhone, setContactPhone] = useState(loan.contactPhone);
   const [notes, setNotes] = useState(loan.notes);
-  const [items, setItems] = useState(loan.items.map((item) => ({ ...item })));
+  // isNew marks a row added during this edit, not yet saved to the server -- it has
+  // no real id yet, so it's sent to the backend as a new item (stockItem/imei) rather
+  // than a price/discount patch to an existing one.
+  const [items, setItems] = useState(loan.items.map((item) => ({ ...item, isNew: false })));
   const [savingHeader, setSavingHeader] = useState(false);
 
   const [paymentAmount, setPaymentAmount] = useState("");
@@ -102,7 +105,13 @@ function LoanDetailModal({
         notes,
         ...(itemsLocked
           ? {}
-          : { items: items.map((item) => ({ id: item.id, sellingPrice: item.sellingPrice, discount: item.discount })) }),
+          : {
+              items: items.map((item) =>
+                item.isNew
+                  ? { stockItem: item.stockItem, imei: item.imei, sellingPrice: item.sellingPrice, discount: item.discount }
+                  : { id: item.id, sellingPrice: item.sellingPrice, discount: item.discount },
+              ),
+            }),
       });
       onChanged(updated);
       setEditing(false);
@@ -297,15 +306,30 @@ function LoanDetailModal({
               <div className="space-y-2">
                 <p className="text-xs font-medium text-gray-500">
                   {itemsLocked
-                    ? "Item prices are locked -- a payment has already been recorded against this loan."
-                    : "Items — price and discount only"}
+                    ? "Items are locked -- a payment has already been recorded against this loan."
+                    : "Items — reprice, remove, or add a phone below"}
                 </p>
                 {items.map((item, index) => (
                   <div key={item.id} className="rounded-2xl border border-gray-100 p-3 dark:border-gray-800">
-                    <p className="text-sm font-medium">
-                      {item.categoryName} {item.modelName}
-                    </p>
-                    <p className="mb-2 text-xs text-gray-400">IMEI: {item.imei || "—"}</p>
+                    <div className="mb-2 flex items-start justify-between gap-2">
+                      <div>
+                        <p className="text-sm font-medium">
+                          {item.categoryName} {item.modelName}
+                          {item.isNew ? <span className="ml-2 text-xs font-normal text-primary">New</span> : null}
+                        </p>
+                        <p className="text-xs text-gray-400">IMEI: {item.imei || "—"}</p>
+                      </div>
+                      {!itemsLocked ? (
+                        <button
+                          type="button"
+                          onClick={() => setItems((prev) => prev.filter((i) => i.id !== item.id))}
+                          className="shrink-0 rounded-full p-1 text-gray-400 hover:bg-danger/10 hover:text-danger"
+                          aria-label={`Remove ${item.categoryName} ${item.modelName}`}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      ) : null}
+                    </div>
                     <div className="grid grid-cols-2 gap-3">
                       <div>
                         <label className="mb-1 block text-xs font-medium text-gray-500">Sold price</label>
@@ -338,12 +362,41 @@ function LoanDetailModal({
                     </div>
                   </div>
                 ))}
+                {!itemsLocked ? (
+                  <PhoneEntryPanel
+                    existingImeis={items.map((item) => item.imei || "")}
+                    onAddToCart={(lines) =>
+                      setItems((prev) => [
+                        ...prev,
+                        ...lines.map((line) => ({
+                          id: line.id,
+                          stockItem: line.phone.id,
+                          modelName: line.phone.modelName,
+                          categoryName: line.phone.categoryName,
+                          imei: line.imei || null,
+                          sellingPrice: line.soldPrice,
+                          discount: line.discount,
+                          isNew: true,
+                        })),
+                      ])
+                    }
+                  />
+                ) : null}
               </div>
 
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setEditing(false)}
+                  onClick={() => {
+                    // Discard any unsaved price/discount edits and added/removed items --
+                    // without this, reopening Edit after Cancel would still show them.
+                    setBusinessName(loan.businessName);
+                    setContactPerson(loan.contactPerson);
+                    setContactPhone(loan.contactPhone);
+                    setNotes(loan.notes);
+                    setItems(loan.items.map((item) => ({ ...item, isNew: false })));
+                    setEditing(false);
+                  }}
                   className="rounded-xl border border-gray-200 px-4 py-2 text-sm text-gray-500 dark:border-gray-800"
                 >
                   Cancel

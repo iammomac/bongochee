@@ -61,6 +61,7 @@ class StockMovement(models.Model):
         ("sale_voided", "Sale voided"),
         ("loan_sale", "Sold on loan"),
         ("loan_deleted", "Loan sale deleted"),
+        ("loan_item_removed", "Removed from a loan sale on edit"),
         ("return_restocked", "Returned, back on sale"),
         ("return_unrestocked", "Return taken off sale again"),
     ]

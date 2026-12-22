@@ -190,15 +190,29 @@ export function LoanReportView({
 
   return (
     <div className="space-y-4">
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Kpi label="Loans made" value={String(totals.loans)} hint={`${totals.units} ${totals.units === 1 ? "phone" : "phones"}`} />
         <Kpi label="Revenue" value={`TZS ${currency(totals.revenue)}`} />
         {canViewProfit && totals.expectedProfit !== undefined ? (
-          <Kpi label="Expected profit" value={`TZS ${currency(totals.expectedProfit)}`} />
+          <Kpi label="Expected profit" value={`TZS ${currency(totals.expectedProfit)}`} hint="Forecast, any payment status" />
+        ) : null}
+        {canViewProfit && totals.generatedProfit !== undefined ? (
+          <Kpi
+            label="Generated profit"
+            value={`TZS ${currency(totals.generatedProfit)}`}
+            hint="Loans that finished paying in this range"
+          />
         ) : null}
         {totals.paid !== undefined ? <Kpi label="Paid so far" value={`TZS ${currency(totals.paid)}`} /> : null}
         {totals.outstanding !== undefined ? (
           <Kpi label="Still owed" value={`TZS ${currency(totals.outstanding)}`} />
+        ) : null}
+        {canViewProfit && totals.accumulatedProfit !== undefined ? (
+          <Kpi
+            label="Accumulated profit"
+            value={`TZS ${currency(totals.accumulatedProfit)}`}
+            hint="Whole book, all time -- not this date range"
+          />
         ) : null}
       </div>
 

@@ -13,6 +13,7 @@ from django.utils import timezone
 from activitylog.models import ActivityLog
 from catalog.models import Category, PhoneModel
 from loans.models import LoanPayment, LoanSaleItem
+from loans.services import loan_receivables
 from rbac.models import Role
 from returns_app.models import Return
 from sales.models import Sale, SaleItem
@@ -462,6 +463,36 @@ def loan_facts(date_from, date_to, status=None, **filters):
     return result
 
 
+def generated_profit(date_from, date_to):
+    """Profit recognized within [date_from, date_to] -- whichever loans finished paying
+    during this window, regardless of when they were created. Matches how the business
+    itself works: money coming in on an unsettled loan isn't split into capital versus
+    profit at all, so nothing is "generated" until the loan clears in full, at which
+    point its whole profit counts on the day that happened (its last payment's date, the
+    one that crossed it into fully paid). Deliberately not scoped by loan_facts()'s own
+    date filter, which is keyed by when a loan was *made* -- a loan made last quarter
+    that only just cleared this week still belongs in this week's generated profit."""
+    totals = {
+        row["loan_sale_id"]: row["total"] or Decimal("0")
+        for row in LoanSaleItem.objects.values("loan_sale_id").annotate(total=Sum(NET_PRICE))
+    }
+    costs = {
+        row["loan_sale_id"]: row["cost"] or Decimal("0")
+        for row in LoanSaleItem.objects.values("loan_sale_id").annotate(cost=Sum("stock_item__buying_price"))
+    }
+    payments = {
+        row["loan_sale_id"]: (row["paid"] or Decimal("0"), row["last"])
+        for row in LoanPayment.objects.values("loan_sale_id").annotate(paid=Sum("amount"), last=Max("paid_date"))
+    }
+
+    profit = Decimal("0")
+    for loan_id, total in totals.items():
+        paid, last_payment = payments.get(loan_id, (Decimal("0"), None))
+        if total > 0 and paid >= total and last_payment and date_from <= last_payment <= date_to:
+            profit += total - costs.get(loan_id, Decimal("0"))
+    return profit
+
+
 def _loan_group_key(fact, group_by):
     loan = fact["loan"]
     if group_by == "day":
@@ -488,6 +519,12 @@ def loan_report_rows(date_from, date_to, group_by="business", status=None, **fil
         "units": sum(f["units"] for f in facts),
         "revenue": sum((f["revenue"] for f in facts), Decimal("0")),
         "expected_profit": sum((f["revenue"] - f["cost"] for f in facts), Decimal("0")),
+        # Neither of these is scoped the same way as the figures above: generated_profit
+        # looks at when loans were *paid off* (not made), and accumulated_profit is the
+        # whole book's running total regardless of date -- see each function's own
+        # docstring for why.
+        "generated_profit": generated_profit(date_from, date_to),
+        "accumulated_profit": loan_receivables()["realized_profit"],
     }
     if payments_shown:
         totals["paid"] = sum((f["paid"] for f in facts), Decimal("0"))

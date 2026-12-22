@@ -29,7 +29,12 @@ export async function listLoanSales() {
 }
 
 export interface LoanSaleItemUpdatePayload {
-  id: string;
+  // An existing item being repriced has an id and nothing else; a phone being newly
+  // added during this edit has no id, but needs stockItem (and optionally imei) the
+  // same way a brand-new loan sale's items do.
+  id?: string;
+  stockItem?: string;
+  imei?: string | null;
   sellingPrice: number;
   discount: number;
 }

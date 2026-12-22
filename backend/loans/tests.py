@@ -284,6 +284,91 @@ class LoanSaleTests(APITestCase):
         self.assertEqual(res.status_code, status.HTTP_200_OK)
         self.assertEqual(res.data["business_name"], "Renamed Ltd")
 
+    def test_editing_can_add_a_new_phone_before_any_payment(self):
+        res = self._create_loan(imei="444444444444444")
+        loan_id = res.data["id"]
+        item_id = res.data["items"][0]["id"]
+        self.stock_item.refresh_from_db()
+        self.assertEqual(self.stock_item.quantity_remaining, 2)
+
+        res = self.client.patch(
+            f"/api/v1/loans/loan-sales/{loan_id}/",
+            {
+                "items": [
+                    {"id": item_id, "sellingPrice": "650000", "discount": "0"},
+                    {"stockItem": str(self.stock_item.id), "imei": "555555555555555", "sellingPrice": "600000"},
+                ]
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_200_OK, res.data)
+        self.assertEqual(len(res.data["items"]), 2)
+        self.assertEqual(res.data["total_owed"], Decimal("1250000.00"))
+        self.stock_item.refresh_from_db()
+        self.assertEqual(self.stock_item.quantity_remaining, 1)
+
+    def test_editing_can_remove_a_phone_before_any_payment(self):
+        first = self._create_loan(imei="666666666666666")
+        loan_id = first.data["id"]
+        first_item_id = first.data["items"][0]["id"]
+        second = self.client.patch(
+            f"/api/v1/loans/loan-sales/{loan_id}/",
+            {
+                "items": [
+                    {"id": first_item_id, "sellingPrice": "650000", "discount": "0"},
+                    {"stockItem": str(self.stock_item.id), "imei": "777777777777777", "sellingPrice": "600000"},
+                ]
+            },
+            format="json",
+        )
+        second_item_id = next(i["id"] for i in second.data["items"] if i["id"] != first_item_id)
+        self.stock_item.refresh_from_db()
+        self.assertEqual(self.stock_item.quantity_remaining, 1)
+
+        # Remove the first phone entirely -- not just its price zeroed out -- and the
+        # stock it took comes back.
+        res = self.client.patch(
+            f"/api/v1/loans/loan-sales/{loan_id}/",
+            {"items": [{"id": second_item_id, "sellingPrice": "600000", "discount": "0"}]},
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_200_OK, res.data)
+        self.assertEqual(len(res.data["items"]), 1)
+        self.assertEqual(res.data["items"][0]["id"], second_item_id)
+        self.assertFalse(LoanSaleItem.objects.filter(id=first_item_id).exists())
+        self.stock_item.refresh_from_db()
+        self.assertEqual(self.stock_item.quantity_remaining, 2)
+
+    def test_editing_cannot_remove_every_item(self):
+        res = self._create_loan(imei="888888888888888")
+        loan_id = res.data["id"]
+        res = self.client.patch(f"/api/v1/loans/loan-sales/{loan_id}/", {"items": []}, format="json")
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(LoanSaleItem.objects.filter(loan_sale_id=loan_id).count(), 1)
+
+    def test_adding_or_removing_items_is_blocked_once_a_payment_exists(self):
+        res = self._create_loan(imei="999999999999999")
+        loan_id = res.data["id"]
+        item_id = res.data["items"][0]["id"]
+        self.client.post(
+            f"/api/v1/loans/loan-sales/{loan_id}/payments/",
+            {"amount": "1000", "paymentMethod": "cash", "paidDate": str(date.today())},
+            format="json",
+        )
+
+        res = self.client.patch(
+            f"/api/v1/loans/loan-sales/{loan_id}/",
+            {
+                "items": [
+                    {"id": item_id, "sellingPrice": "650000", "discount": "0"},
+                    {"stockItem": str(self.stock_item.id), "imei": "121212121212121", "sellingPrice": "600000"},
+                ]
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(LoanSaleItem.objects.filter(loan_sale_id=loan_id).count(), 1)
+
 
 class LoanChartTests(APITestCase):
     """The summary endpoint behind the loan charts, and the per-loan revenue/profit

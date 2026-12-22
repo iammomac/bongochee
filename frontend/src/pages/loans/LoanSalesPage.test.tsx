@@ -241,6 +241,115 @@ describe("LoanSalesPage", () => {
       expect(details.getByText("TZS 150,000")).toBeInTheDocument();
     });
 
+    it("lets a permitted user add a new phone to a loan before any payment exists", async () => {
+      vi.mocked(loansService.updateLoanSale).mockResolvedValue(
+        makeLoan({
+          items: [
+            ...makeLoan().items,
+            {
+              id: "item-2", stockItem: "stock-1", modelName: "Galaxy A56", categoryName: "Samsung",
+              imei: "222222222222222", sellingPrice: 700000, discount: 0,
+            },
+          ],
+        }),
+      );
+      const user = userEvent.setup();
+      render(<LoanSalesPage />);
+
+      await user.click(await screen.findByRole("button", { name: /details/i }));
+      await user.click(detailsWindow().getByRole("button", { name: "Edit" }));
+
+      const searchInput = detailsWindow().getByPlaceholderText(/search by category or model/i);
+      await user.click(searchInput);
+      await user.type(searchInput, "Galaxy");
+      await user.click(await detailsWindow().findByRole("button", { name: "Samsung Galaxy A56" }));
+      await user.click(detailsWindow().getByRole("button", { name: /continue/i }));
+      await user.click(detailsWindow().getByRole("button", { name: /add to sale/i }));
+      await user.click(detailsWindow().getByRole("button", { name: /save changes/i }));
+
+      await waitFor(() => expect(loansService.updateLoanSale).toHaveBeenCalled());
+      expect(loansService.updateLoanSale).toHaveBeenCalledWith(
+        "loan-1",
+        expect.objectContaining({
+          items: expect.arrayContaining([
+            expect.objectContaining({ id: "item-1", sellingPrice: 650000 }),
+            expect.objectContaining({ stockItem: "stock-1", sellingPrice: 700000 }),
+          ]),
+        }),
+      );
+    }, 15000);
+
+    it("lets a permitted user remove a phone from a loan before any payment exists", async () => {
+      vi.mocked(loansService.listLoanSales).mockResolvedValue([
+        makeLoan({
+          items: [
+            ...makeLoan().items,
+            {
+              id: "item-2", stockItem: "stock-2", modelName: "Redmi 13", categoryName: "Xiaomi",
+              imei: "333333333333333", sellingPrice: 400000, discount: 0,
+            },
+          ],
+        }),
+      ]);
+      vi.mocked(loansService.updateLoanSale).mockResolvedValue(makeLoan());
+      const user = userEvent.setup();
+      render(<LoanSalesPage />);
+
+      await user.click(await screen.findByRole("button", { name: /details/i }));
+      await user.click(detailsWindow().getByRole("button", { name: "Edit" }));
+      await user.click(detailsWindow().getByRole("button", { name: /remove xiaomi redmi 13/i }));
+      await user.click(detailsWindow().getByRole("button", { name: /save changes/i }));
+
+      await waitFor(() => expect(loansService.updateLoanSale).toHaveBeenCalled());
+      const payload = vi.mocked(loansService.updateLoanSale).mock.calls[0][1];
+      expect(payload.items).toHaveLength(1);
+      expect(payload.items?.[0]).toMatchObject({ id: "item-1" });
+    });
+
+    it("hides the remove button and the add-a-phone panel once a payment exists", async () => {
+      vi.mocked(loansService.listLoanSales).mockResolvedValue([
+        makeLoan({
+          payments: [
+            {
+              id: "p1", amount: 1000, paymentMethod: "cash", paidDate: "2026-01-02", notes: "",
+              recordedBy: "u1", recordedByName: "Dealer", createdAt: "2026-01-02T00:00:00Z",
+            },
+          ],
+        }),
+      ]);
+      const user = userEvent.setup();
+      render(<LoanSalesPage />);
+
+      await user.click(await screen.findByRole("button", { name: /details/i }));
+      await user.click(detailsWindow().getByRole("button", { name: "Edit" }));
+
+      // "Remove payment" (on the unrelated payment-history row) is a different button
+      // and should still be there; only the per-item remove button is gated by payments.
+      expect(detailsWindow().queryByLabelText(/remove samsung galaxy a56/i)).not.toBeInTheDocument();
+      expect(detailsWindow().queryByPlaceholderText(/search by category or model/i)).not.toBeInTheDocument();
+    });
+
+    it("discards unsaved item changes when Cancel is clicked", async () => {
+      const user = userEvent.setup();
+      render(<LoanSalesPage />);
+
+      await user.click(await screen.findByRole("button", { name: /details/i }));
+      await user.click(detailsWindow().getByRole("button", { name: "Edit" }));
+
+      const searchInput = detailsWindow().getByPlaceholderText(/search by category or model/i);
+      await user.click(searchInput);
+      await user.type(searchInput, "Galaxy");
+      await user.click(await detailsWindow().findByRole("button", { name: "Samsung Galaxy A56" }));
+      await user.click(detailsWindow().getByRole("button", { name: /continue/i }));
+      await user.click(detailsWindow().getByRole("button", { name: /add to sale/i }));
+
+      await user.click(detailsWindow().getByRole("button", { name: /cancel/i }));
+      await user.click(detailsWindow().getByRole("button", { name: "Edit" }));
+
+      // Only the loan's original item remains -- the added-then-cancelled one is gone.
+      expect(detailsWindow().getAllByText(/IMEI:/)).toHaveLength(1);
+    }, 15000);
+
     it("shows when the loan was registered", async () => {
       const user = userEvent.setup();
       render(<LoanSalesPage />);

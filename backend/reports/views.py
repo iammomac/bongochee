@@ -389,7 +389,10 @@ class LoanSalesReportView(BaseReportView):
 
     permission_classes = [IsAuthenticated, HasPermission, HasAnyLoanPermission]
     export_filename = "loan_sales_report"
-    profit_fields = ("expected_profit",)
+    # generated/accumulated only ever appear in totals (see loan_report_rows), never as a
+    # per-row column, but profit_fields stripping is harmless against columns/rows that
+    # don't contain them.
+    profit_fields = ("expected_profit", "generated_profit", "accumulated_profit")
     detail_profit_fields = ("cost", "expected_profit")
     detail_sum_keys = ("units", "revenue", "cost", "expected_profit", "paid", "balance")
 

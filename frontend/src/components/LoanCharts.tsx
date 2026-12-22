@@ -165,11 +165,13 @@ function PaidVsOwed({ receivables }: { receivables: LoanSummary["receivables"] }
               </dt>
               <dd className="font-semibold">TZS {currency(owed)}</dd>
             </div>
-            {/* Real money actually collected from loans that have finished paying --
-                unlike the chart above, which forecasts across open/partial loans too. */}
+            {/* Real money actually collected from loans that have finished paying, ever --
+                unlike the chart above, which forecasts across open/partial loans too, and
+                unlike the Reports page's "Generated profit", which is scoped to a date
+                range by when each loan was paid off rather than this lifetime total. */}
             {realizedProfit !== undefined ? (
               <div className="flex items-center justify-between gap-3 border-t border-gray-100 pt-2 dark:border-gray-800">
-                <dt className="text-gray-500">Profit generated</dt>
+                <dt className="text-gray-500">Accumulated profit</dt>
                 <dd className={`font-semibold ${realizedProfit >= 0 ? "text-success" : "text-danger"}`}>
                   TZS {currency(realizedProfit)}
                 </dd>

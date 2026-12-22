@@ -8,7 +8,7 @@ from notifications.services import notify_permission_holders
 from rbac.permissions import user_has_permission
 from sales.serializers import imei_in_use
 from stock.models import LOW_STOCK_THRESHOLD
-from stock.services import lock_stock_items, take_one_from_stock
+from stock.services import lock_stock_items, return_units_to_stock, take_one_from_stock
 
 
 class LoanSaleItemSerializer(serializers.ModelSerializer):
@@ -192,25 +192,90 @@ class LoanSaleSerializer(serializers.ModelSerializer):
                 )
         return loan_sale
 
+    # All or nothing, like create() -- a failure partway through (an added phone out of
+    # stock, say) rolls back every removal and addition already applied in this call.
+    @transaction.atomic
     def update(self, instance, validated_data):
-        # Business/contact/notes are freely editable. Item price/discount edits are
-        # only safe before any payment exists -- changing what's owed after a
-        # business has already paid against the old total would desync the balance.
+        # Business/contact/notes are freely editable. Items can be freely repriced,
+        # added, or removed -- but only before any payment exists. Once a business has
+        # paid against a total, changing what's owed (by any route) would desync the
+        # balance, so from that point on the whole item list is locked, matching the
+        # delete-the-loan guard.
         items_data = validated_data.pop("items", None)
+        if items_data is not None and instance.payments.exists():
+            raise serializers.ValidationError(
+                {"detail": "Can't change items -- payments have already been recorded against this loan."}
+            )
+
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
         instance.save()
 
         if items_data is not None:
-            if instance.payments.exists():
+            user = self.context["request"].user
+            existing_by_id = {item.id: item for item in instance.items.all()}
+            kept_ids = {d["id"] for d in items_data if d.get("id") in existing_by_id}
+            new_items = [d for d in items_data if d.get("id") not in existing_by_id]
+
+            if not kept_ids and not new_items:
                 raise serializers.ValidationError(
-                    {"detail": "Can't change item prices -- payments have already been recorded against this loan."}
+                    {"detail": "A loan sale needs at least one phone -- delete it instead if you want it gone."}
                 )
-            items_by_id = {item.id: item for item in instance.items.all()}
+
+            # A phone can only ever belong to one sale -- same check create() does.
+            seen_imeis = set()
+            for item_data in new_items:
+                imei = item_data.get("imei")
+                if imei:
+                    if imei in seen_imeis or imei_in_use(imei):
+                        raise serializers.ValidationError(
+                            {"detail": f"IMEI {imei} is already recorded against another sale"}
+                        )
+                    seen_imeis.add(imei)
+
+            # Anything that existed before but isn't in the submitted list is being
+            # removed -- give its stock back, same as deleting the whole loan would.
+            for item_id, item in existing_by_id.items():
+                if item_id not in kept_ids:
+                    return_units_to_stock(
+                        item.stock_item_id, "loan_item_removed", user=user, reference=instance.invoice_number
+                    )
+                    item.delete()
+
+            if new_items:
+                stock = lock_stock_items(d["stock_item"].id for d in new_items)
+                for item_data in new_items:
+                    item_data.pop("id", None)  # never force-set a client id on a new row
+                    stock_item = stock[item_data["stock_item"].id]
+                    if stock_item.quantity_remaining < 1:
+                        raise serializers.ValidationError({"detail": f"{stock_item} is out of stock"})
+                    previous_remaining, new_remaining = take_one_from_stock(
+                        stock_item, "loan_sale", user=user, reference=instance.invoice_number
+                    )
+                    LoanSaleItem.objects.create(loan_sale=instance, **item_data)
+
+                    if previous_remaining > 0 and new_remaining == 0:
+                        notify_permission_holders(
+                            "add_stock",
+                            "out_of_stock",
+                            title=f"{stock_item} is out of stock",
+                            message=f"{stock_item} sold out after this loan sale.",
+                            link="/stock",
+                        )
+                    elif previous_remaining > LOW_STOCK_THRESHOLD >= new_remaining:
+                        notify_permission_holders(
+                            "add_stock",
+                            "low_stock",
+                            title=f"{stock_item} is low on stock",
+                            message=f"Only {new_remaining} left.",
+                            link="/stock",
+                        )
+
             for item_data in items_data:
-                item = items_by_id.get(item_data.get("id"))
-                if item is None:
-                    continue  # adding/removing lines isn't supported through this endpoint
+                item_id = item_data.get("id")
+                if item_id not in existing_by_id:
+                    continue
+                item = existing_by_id[item_id]
                 if "selling_price" in item_data:
                     item.selling_price = item_data["selling_price"]
                 if "discount" in item_data:
