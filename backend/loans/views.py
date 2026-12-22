@@ -121,7 +121,7 @@ class LoanSaleViewSet(viewsets.ModelViewSet):
         data = services.loan_summary(days)
         if not user_has_permission(request.user, "view_profit"):
             data["totals"].pop("expected_profit")
-            data["receivables"].pop("realized_profit")
+            data["totals"].pop("accumulated_profit")
             for point in data["trend"]:
                 point.pop("expected_profit")
         response = Response(data)

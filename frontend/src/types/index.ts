@@ -197,7 +197,16 @@ export interface LoanTrendPoint {
 export interface LoanSummary {
   days: number;
   trend: LoanTrendPoint[];
-  totals: { loans: number; units: number; revenue: number; expectedProfit?: number };
+  totals: {
+    loans: number;
+    units: number;
+    revenue: number;
+    expectedProfit?: number;
+    // Profit actually banked so far on loans made within this same day window -- a
+    // part-paid loan contributes its proportional share, not zero until it's fully
+    // settled and not its whole forecast either (that's expectedProfit).
+    accumulatedProfit?: number;
+  };
   // The whole loan book, independent of the chart's day window.
   receivables: {
     total: number;
@@ -206,9 +215,6 @@ export interface LoanSummary {
     loansOpen: number;
     loansPartial: number;
     loansPaid: number;
-    // Profit actually collected -- only loans that have finished paying -- as opposed
-    // to totals.expectedProfit, which forecasts across open/partial loans too.
-    realizedProfit?: number;
   };
 }
 

@@ -122,7 +122,7 @@ function LoansPerDayChart({ trend }: { trend: LoanTrendPoint[] }) {
 }
 
 function PaidVsOwed({ receivables }: { receivables: LoanSummary["receivables"] }) {
-  const { total, paid, owed, loansOpen, loansPartial, loansPaid, realizedProfit } = receivables;
+  const { total, paid, owed, loansOpen, loansPartial, loansPaid } = receivables;
   const paidPct = total > 0 ? Math.min(100, Math.round((paid / total) * 100)) : 0;
   const owedPct = total > 0 ? 100 - paidPct : 0;
 
@@ -165,18 +165,6 @@ function PaidVsOwed({ receivables }: { receivables: LoanSummary["receivables"] }
               </dt>
               <dd className="font-semibold">TZS {currency(owed)}</dd>
             </div>
-            {/* Real money actually collected from loans that have finished paying, ever --
-                unlike the chart above, which forecasts across open/partial loans too, and
-                unlike the Reports page's "Generated profit", which is scoped to a date
-                range by when each loan was paid off rather than this lifetime total. */}
-            {realizedProfit !== undefined ? (
-              <div className="flex items-center justify-between gap-3 border-t border-gray-100 pt-2 dark:border-gray-800">
-                <dt className="text-gray-500">Accumulated profit</dt>
-                <dd className={`font-semibold ${realizedProfit >= 0 ? "text-success" : "text-danger"}`}>
-                  TZS {currency(realizedProfit)}
-                </dd>
-              </div>
-            ) : null}
           </dl>
 
           <p className="text-xs text-gray-400">
@@ -329,7 +317,7 @@ export function LoanCharts({ days, refreshKey = 0, showLoansPerDay = false }: Lo
       {summary ? (
         // A refetch keeps the previous render on screen, dimmed, instead of blanking it.
         <div className={`space-y-5 transition-opacity ${loading ? "opacity-60" : ""}`}>
-          <div className={`grid grid-cols-2 gap-3 ${showProfit ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
+          <div className={`grid grid-cols-2 gap-3 ${showProfit ? "lg:grid-cols-5" : "lg:grid-cols-3"}`}>
             <Stat
               label="Loans made"
               value={String(summary.totals.loans)}
@@ -338,6 +326,13 @@ export function LoanCharts({ days, refreshKey = 0, showLoansPerDay = false }: Lo
             <Stat label="Revenue" value={`TZS ${currency(summary.totals.revenue)}`} />
             {showProfit ? (
               <Stat label="Expected profit" value={`TZS ${currency(summary.totals.expectedProfit ?? 0)}`} />
+            ) : null}
+            {showProfit && summary.totals.accumulatedProfit !== undefined ? (
+              <Stat
+                label="Accumulated profit"
+                value={`TZS ${currency(summary.totals.accumulatedProfit)}`}
+                hint="Paid so far, full + partial"
+              />
             ) : null}
             <Stat label="Still owed" value={`TZS ${currency(summary.receivables.owed)}`} hint="all loan sales" />
           </div>

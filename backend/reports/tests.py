@@ -630,12 +630,18 @@ class LoanSalesReportTests(APITestCase):
         self.assertEqual(float(today["totals"]["generatedProfit"]), 100000.0)
         self.assertEqual(float(self._get(self._wide())["totals"]["generatedProfit"]), 100000.0)
 
-    def test_accumulated_profit_is_the_whole_books_lifetime_total_regardless_of_date_range(self):
-        # Unlike every other figure on this report, this one doesn't move with the date
-        # range at all -- it's the whole loan book's running total of profit from loans
-        # that have ever finished paying (just C, so far).
-        self.assertEqual(float(self._get(self._today())["totals"]["accumulatedProfit"]), 100000.0)
-        self.assertEqual(float(self._get(self._wide())["totals"]["accumulatedProfit"]), 100000.0)
+    def test_accumulated_profit_is_scoped_like_the_rest_of_the_report_and_includes_partial_loans(self):
+        # Scoped by when a loan was *made* (like expected_profit/revenue), not by when it
+        # finished paying (that's generated_profit) -- so, unlike generated_profit, this
+        # one does move between today and the wide range, picking up C once it's in view.
+        # A (partially paid: 500k of 1.3M owed) contributes its proportional share of
+        # profit, not zero and not all 300k of it; B (untouched) contributes nothing; C
+        # (fully paid) contributes its whole 100k, once it's within range.
+        today_total = self._get(self._today())["totals"]["accumulatedProfit"]
+        self.assertAlmostEqual(float(today_total), 300000 * (500000 / 1300000), places=2)
+
+        wide_total = self._get(self._wide())["totals"]["accumulatedProfit"]
+        self.assertAlmostEqual(float(wide_total), 300000 * (500000 / 1300000) + 100000, places=2)
 
     def test_generated_and_accumulated_profit_are_hidden_without_view_profit(self):
         self.client.force_authenticate(self.salesman)
@@ -687,6 +693,7 @@ class LoanSalesReportTests(APITestCase):
         self.assertEqual(float(body["totals"]["revenue"]), 1900000.0)
         self.assertNotIn("paid", body["totals"])
         self.assertNotIn("outstanding", body["totals"])
+        self.assertNotIn("accumulatedProfit", body["totals"])
         for row in body["details"]:
             self.assertNotIn("paid", row)
             self.assertNotIn("balance", row)

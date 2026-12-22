@@ -13,7 +13,6 @@ from django.utils import timezone
 from activitylog.models import ActivityLog
 from catalog.models import Category, PhoneModel
 from loans.models import LoanPayment, LoanSaleItem
-from loans.services import loan_receivables
 from rbac.models import Role
 from returns_app.models import Return
 from sales.models import Sale, SaleItem
@@ -519,16 +518,28 @@ def loan_report_rows(date_from, date_to, group_by="business", status=None, **fil
         "units": sum(f["units"] for f in facts),
         "revenue": sum((f["revenue"] for f in facts), Decimal("0")),
         "expected_profit": sum((f["revenue"] - f["cost"] for f in facts), Decimal("0")),
-        # Neither of these is scoped the same way as the figures above: generated_profit
-        # looks at when loans were *paid off* (not made), and accumulated_profit is the
-        # whole book's running total regardless of date -- see each function's own
-        # docstring for why.
+        # Scoped differently from the figures above -- by when a loan *finished paying*,
+        # not when it was made, and across the whole book regardless of these filters --
+        # see its own docstring for why.
         "generated_profit": generated_profit(date_from, date_to),
-        "accumulated_profit": loan_receivables()["realized_profit"],
     }
     if payments_shown:
         totals["paid"] = sum((f["paid"] for f in facts), Decimal("0"))
         totals["outstanding"] = sum((f["balance"] for f in facts), Decimal("0"))
+        # Profit actually banked so far on loans made in this range: a part-paid loan
+        # contributes its proportional share (paid/owed of its profit), not zero and not
+        # its whole forecast (expected_profit above already covers that). Left out
+        # alongside paid/outstanding under a product filter, same reason as those --
+        # payments belong to the whole loan, not to one phone, so a filtered slice of a
+        # loan's revenue can't be matched against its real paid/owed ratio.
+        totals["accumulated_profit"] = sum(
+            (
+                (f["revenue"] - f["cost"]) * (min(f["paid"], f["revenue"]) / f["revenue"])
+                for f in facts
+                if f["revenue"] > 0
+            ),
+            Decimal("0"),
+        )
 
     if group_by in LOAN_PRODUCT_GROUPS:
         id_field, label_field = LOAN_PRODUCT_GROUPS[group_by]

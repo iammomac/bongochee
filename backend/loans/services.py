@@ -14,12 +14,16 @@ NET_PRICE = F("selling_price") - F("discount")
 MAX_SUMMARY_DAYS = 365
 
 
+def _window(days):
+    today = timezone.localdate()
+    return today - timedelta(days=days - 1), today
+
+
 def loan_trend(days):
     """One point per day for the last `days` days (zero-filled, so quiet days still
     appear on the axis): how many loans were made, and their revenue and expected
     profit (revenue less what the phones cost)."""
-    today = timezone.localdate()
-    window_start = today - timedelta(days=days - 1)
+    window_start, today = _window(days)
     daily = (
         LoanSaleItem.objects.filter(
             loan_sale__created_at__date__gte=window_start, loan_sale__created_at__date__lte=today
@@ -57,19 +61,10 @@ def loan_receivables():
     """The whole loan book, not just the chart window -- what's been collected versus
     what's still owed is a live position, so it doesn't depend on when each loan was
     made. Balances are floored at zero per loan so one overpaid loan can't cancel out
-    another's debt.
-
-    realized_profit is deliberately not part of the day-windowed trend's expected_profit:
-    it only counts loans that have actually finished paying -- real money collected, not
-    a forecast -- so like the rest of this function it's a lifetime position, not a
-    per-day one."""
+    another's debt."""
     totals = {
         row["loan_sale_id"]: row["total"] or Decimal("0")
         for row in LoanSaleItem.objects.values("loan_sale_id").annotate(total=Sum(NET_PRICE))
-    }
-    costs = {
-        row["loan_sale_id"]: row["cost"] or Decimal("0")
-        for row in LoanSaleItem.objects.values("loan_sale_id").annotate(cost=Sum("stock_item__buying_price"))
     }
     paid = {
         row["loan_sale_id"]: row["paid"] or Decimal("0")
@@ -83,7 +78,6 @@ def loan_receivables():
         "loans_open": 0,
         "loans_partial": 0,
         "loans_paid": 0,
-        "realized_profit": Decimal("0"),
     }
     for loan_id in LoanSale.objects.values_list("id", flat=True):
         total = totals.get(loan_id, Decimal("0"))
@@ -93,7 +87,6 @@ def loan_receivables():
         result["owed"] += max(total - loan_paid, Decimal("0"))
         if total > 0 and loan_paid >= total:
             result["loans_paid"] += 1
-            result["realized_profit"] += total - costs.get(loan_id, Decimal("0"))
         elif loan_paid > 0:
             result["loans_partial"] += 1
         else:
@@ -101,7 +94,43 @@ def loan_receivables():
     return result
 
 
+def accumulated_profit(window_start, today):
+    """Profit actually banked so far, on loans made within this window -- same window as
+    the trend/totals above, so it moves with the day-range picker instead of sitting at a
+    fixed lifetime figure. A part-paid loan contributes its proportional share (paid/owed
+    of its profit), not zero until it's fully settled and not its whole forecast either --
+    that forecast is expected_profit. Payment is capped at the loan's own total first, so
+    one overpaid loan can't inflate this past what it actually sold for."""
+    loan_ids = LoanSale.objects.filter(created_at__date__gte=window_start, created_at__date__lte=today).values_list(
+        "id", flat=True
+    )
+    totals = {
+        row["loan_sale_id"]: row["total"] or Decimal("0")
+        for row in LoanSaleItem.objects.filter(loan_sale_id__in=loan_ids).values("loan_sale_id").annotate(total=Sum(NET_PRICE))
+    }
+    costs = {
+        row["loan_sale_id"]: row["cost"] or Decimal("0")
+        for row in LoanSaleItem.objects.filter(loan_sale_id__in=loan_ids)
+        .values("loan_sale_id")
+        .annotate(cost=Sum("stock_item__buying_price"))
+    }
+    paid = {
+        row["loan_sale_id"]: row["paid"] or Decimal("0")
+        for row in LoanPayment.objects.filter(loan_sale_id__in=loan_ids).values("loan_sale_id").annotate(paid=Sum("amount"))
+    }
+
+    profit = Decimal("0")
+    for loan_id, total in totals.items():
+        if total <= 0:
+            continue
+        loan_paid = min(paid.get(loan_id, Decimal("0")), total)
+        loan_profit = total - costs.get(loan_id, Decimal("0"))
+        profit += loan_profit * (loan_paid / total)
+    return profit
+
+
 def loan_summary(days):
+    window_start, today = _window(days)
     trend = loan_trend(days)
     return {
         "days": days,
@@ -111,6 +140,7 @@ def loan_summary(days):
             "units": sum(point["units"] for point in trend),
             "revenue": sum((point["revenue"] for point in trend), Decimal("0")),
             "expected_profit": sum((point["expected_profit"] for point in trend), Decimal("0")),
+            "accumulated_profit": accumulated_profit(window_start, today),
         },
         "receivables": loan_receivables(),
     }

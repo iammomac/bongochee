@@ -52,14 +52,9 @@ describe("LoanCharts", () => {
     expect(screen.getByRole("img", { name: /25% of loan sales paid/i })).toBeInTheDocument();
   });
 
-  it("shows profit actually accumulated by fully-paid loans, separate from the forecast", async () => {
+  it("shows profit accumulated so far this period, separate from the forecast", async () => {
     vi.mocked(loansService.getLoanSummary).mockResolvedValue(
-      makeSummary({
-        receivables: {
-          total: 4000000, paid: 1000000, owed: 3000000, loansOpen: 2, loansPartial: 1, loansPaid: 1,
-          realizedProfit: 150000,
-        },
-      }),
+      makeSummary({ totals: { loans: 3, units: 4, revenue: 2700000, expectedProfit: 700000, accumulatedProfit: 150000 } }),
     );
     render(<LoanCharts days={14} />);
 
@@ -69,13 +64,10 @@ describe("LoanCharts", () => {
     expect(screen.getByText("TZS 150,000")).toBeInTheDocument();
   });
 
-  it("omits accumulated profit without view_profit, even though it's part of receivables", async () => {
+  it("omits accumulated profit without view_profit", async () => {
     vi.mocked(usePermissions).mockReturnValue({ has: () => false, isAdminOrSuper: false });
     vi.mocked(loansService.getLoanSummary).mockResolvedValue(
-      makeSummary({
-        totals: { loans: 3, units: 4, revenue: 2700000 },
-        receivables: { total: 4000000, paid: 1000000, owed: 3000000, loansOpen: 2, loansPartial: 1, loansPaid: 1 },
-      }),
+      makeSummary({ totals: { loans: 3, units: 4, revenue: 2700000 } }),
     );
     render(<LoanCharts days={14} />);
 

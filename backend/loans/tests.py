@@ -484,19 +484,33 @@ class LoanChartTests(APITestCase):
         self.client.force_authenticate(self.dealer)
         body = self.client.get("/api/v1/loans/loan-sales/summary/").json()
         self.assertNotIn("expectedProfit", body["totals"])
-        self.assertNotIn("realizedProfit", body["receivables"])
+        self.assertNotIn("accumulatedProfit", body["totals"])
         self.assertTrue(all("expectedProfit" not in point for point in body["trend"]))
         self.assertIn("revenue", body["totals"])
 
-    def test_receivables_realized_profit_counts_only_fully_paid_loans(self):
-        cleared = self._loan("L-1", "650000").data["id"]  # profit 150000 once paid off
-        partial = self._loan("L-2", "600000").data["id"]  # profit 100000, never realized here
-        self._loan("L-3", "300000")  # untouched -- open, no profit realized
+    def test_accumulated_profit_includes_partial_loans_proportionally(self):
+        cleared = self._loan("L-1", "650000").data["id"]  # profit 150000 (cost 500000), fully paid
+        partial = self._loan("L-2", "600000").data["id"]  # profit 100000, half paid
+        self._loan("L-3", "300000")  # untouched -- contributes nothing yet
         self._pay(cleared, "650000")
-        self._pay(partial, "200000")
+        self._pay(partial, "300000")  # half of 600000 -> half its profit, not zero and not all of it
 
-        rec = self.client.get("/api/v1/loans/loan-sales/summary/").json()["receivables"]
-        self.assertEqual(float(rec["realizedProfit"]), 150000.0)
+        body = self.client.get("/api/v1/loans/loan-sales/summary/").json()
+        # 150000 (fully paid) + 100000 * (300000 / 600000) = 150000 + 50000
+        self.assertEqual(float(body["totals"]["accumulatedProfit"]), 200000.0)
+
+    def test_accumulated_profit_is_scoped_by_the_same_day_window_as_everything_else(self):
+        # Unlike the old whole-book figure this replaced, accumulated profit now moves
+        # with the days picker, just like revenue and expected profit do.
+        old = self._loan("L-OLD", "650000").data["id"]  # profit 150000, fully paid, but made 60 days ago
+        self._pay(old, "650000")
+        LoanSale.objects.filter(id=old).update(created_at=timezone.now() - timedelta(days=60))
+
+        wide = self.client.get("/api/v1/loans/loan-sales/summary/", {"days": 90}).json()
+        self.assertEqual(float(wide["totals"]["accumulatedProfit"]), 150000.0)
+
+        narrow = self.client.get("/api/v1/loans/loan-sales/summary/", {"days": 14}).json()
+        self.assertEqual(float(narrow["totals"]["accumulatedProfit"]), 0.0)
 
     def test_receivables_split_paid_from_owed_across_the_whole_book(self):
         partial = self._loan("L-1", "600000").data["id"]
